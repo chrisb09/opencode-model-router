@@ -15,11 +15,14 @@ try {
     await mkdir(paths().state, { recursive: true, mode: 0o700 }); await chmod(paths().state, 0o700)
     const ledger = new Ledger(paths().database); await chmod(paths().database, 0o600)
     const p = await loadPolicy(config.policyFile)
-    const server = serve(new RouterService(config, p, ledger, client.token))
-    console.log(`OpenCode model router listening at ${server.url.origin}; paid dispatch ${p.allowPaid ? "enabled" : "locked"}, Kimi dispatch ${p.allowKimi ? "enabled" : "locked"}`)
+    const service = new RouterService(config, p, ledger, client.token, fetch, fetch, { configFile: paths().config })
+    await service.reload()
+    const server = serve(service)
+    console.log(`OpenCode model router listening at ${server.url.origin}; paid dispatch ${p.allowPaid ? "enabled" : "locked"}, Kimi dispatch ${p.allowKimi ? "enabled" : "locked"}${service.defaultProfile ? `, profile ${service.defaultProfile}` : ""}`)
     const close = () => { server.stop(true); ledger.close(); process.exit(0) }
     process.on("SIGTERM", close); process.on("SIGINT", close)
   } else if (command === "status") console.log(JSON.stringify(await client.call("/status"), null, 2))
+  else if (command === "reload") console.log(JSON.stringify(await client.call("/reload", {}), null, 2))
   else if (command === "workflow") {
     const sessionID = process.argv[3]
     if (!sessionID || sessionID === "list") console.log(JSON.stringify(await client.call("/workflow/list", {}), null, 2))
@@ -56,5 +59,5 @@ try {
     const raw = process.argv[3]
     if (!raw) throw new Error("Usage: bun src/cli.ts recommend '<task JSON>'")
     console.log(JSON.stringify(await client.call("/recommend", { task: JSON.parse(raw) }), null, 2))
-   } else throw new Error("Commands: serve, status, recommend, recover, reconcile, workflow")
+   } else throw new Error("Commands: serve, status, reload, recommend, recover, reconcile, workflow")
 } catch (error) { console.error(error instanceof Error ? error.message : "Router command failed"); process.exitCode = 1 }

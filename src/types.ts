@@ -55,6 +55,25 @@ export interface Task {
   accountKey?: string
   /** Test-only marker so probe traffic does not pollute normal performance statistics. */
   test?: boolean
+  /** Optional routing profile name overriding the active default profile. */
+  profile?: string
+}
+export interface ProfileOverlay {
+  name: string
+  description?: string
+  aliases?: Record<string, string>
+  roles?: Partial<Record<Role, Partial<Record<Tier, Preference[]>>>>
+  allowPaid?: boolean
+  allowKimi?: boolean
+  quota?: {
+    softReservePp?: Record<string, number>
+  }
+}
+export interface ProfileInfo {
+  name: string
+  description?: string
+  source: "live" | "repo"
+  isDefault: boolean
 }
 export interface Candidate {
   model: string

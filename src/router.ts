@@ -12,9 +12,18 @@ export class NoEligibleModelError extends Error {
 }
 
 export class Router {
-  constructor(readonly policy: Policy, readonly ledger: Ledger, readonly clock = Date.now, readonly testMode = false) {}
+  constructor(
+    public policy: Policy,
+    readonly ledger: Ledger,
+    readonly clock = Date.now,
+    readonly testMode = false,
+    private readonly policyResolver?: (profile?: string) => Policy,
+  ) {}
+  private activePolicy(profile?: string): Policy {
+    return this.policyResolver ? this.policyResolver(profile) : this.policy
+  }
   recommend(task: Task, models: CatalogModel[], accounts: Account[]) {
-    return recommend(this.policy, task, models, accounts, this.clock(),
+    return recommend(this.activePolicy(task.profile), task, models, accounts, this.clock(),
       (k, w, at) => this.ledger.pressure(k, w, at),
       this.testMode ? () => 0 : k => this.ledger.concurrency(k),
       (k, m) => this.ledger.cooldown(k, m),
@@ -39,13 +48,14 @@ export class Router {
       if (!execution || execution.state !== "running") throw new Error("No active routed execution")
       if (model.providerID !== execution.candidate.ref.providerID || model.id !== execution.candidate.ref.id) throw new Error("Routed child model changed; create a new child for escalation")
       if (!Number.isSafeInteger(inputBound) || inputBound < 0 || !Number.isSafeInteger(outputBound) || outputBound < 1 || outputBound > execution.candidate.outputTokens || outputBound > model.limit.output || inputBound > Math.min(model.limit.input ?? Infinity, model.limit.context - outputBound)) throw new Error("Request exceeds context/output bounds; split the task instead of truncating")
-      if (this.ledger.requestCount(executionID) >= this.policy.maxRequestsPerExecution) throw new Error(`Routed execution request backstop reached (${this.policy.maxRequestsPerExecution} requests); start a new child with a handoff`)
+      const activePolicy = this.activePolicy(execution.task.profile)
+      if (this.ledger.requestCount(executionID) >= activePolicy.maxRequestsPerExecution) throw new Error(`Routed execution request backstop reached (${activePolicy.maxRequestsPerExecution} requests); start a new child with a handoff`)
       const account = accounts.find(a => a.key === execution.candidate.account.key && a.credentialID === execution.candidate.account.credentialID)
       if (!account) throw new Error("Reserved credential is no longer available")
       // Existing task owns its concurrency slot. Exclude its unconsumed initial
       // hold so the first physical request replaces, rather than doubles, it.
       const first = this.ledger.requestCount(executionID) === 0
-      const check = recommend(this.policy, { ...execution.task, requestedModel: execution.candidate.model, inputTokens: Math.max(0, inputBound - 8192), outputTokens: outputBound }, [model], [account], this.clock(),
+      const check = recommend(activePolicy, { ...execution.task, requestedModel: execution.candidate.model, inputTokens: Math.max(0, inputBound - 8192), outputTokens: outputBound }, [model], [account], this.clock(),
         (k, w, at) => Math.max(0, this.ledger.pressure(k, w, at) - (first ? execution.candidate.estimatedRequestPp : 0)),
         this.testMode ? () => 0 : k => Math.max(0, this.ledger.concurrency(k) - 1),
         (k, m) => this.ledger.cooldown(k, m),

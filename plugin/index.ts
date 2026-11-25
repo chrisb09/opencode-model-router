@@ -13,6 +13,7 @@ import { agentVariant, selectStepBudget } from "../src/steps.ts"
 import { roles, type CatalogModel, type Execution, type Task, type Policy } from "../src/types.ts"
 import { guardLanguage } from "./guard.ts"
 import { credentialFingerprint, goAuthorizationFingerprint } from "../src/identity.ts"
+import { profileNameSchema } from "../src/schemas.ts"
 import { workflowTools } from "./workflow.ts"
 import { purposes } from "../src/workflow-types.ts"
 
@@ -26,6 +27,7 @@ export const routingSchema = {
     modalities: { type: "array", items: { type: "string", enum: ["text", "image", "pdf", "audio", "video"] } },
     taskID: { type: "string", description: "Logical task ID returned by workflow_annotate; optional" },
     purpose: { type: "string", enum: purposes },
+    profile: { type: "string", description: "Optional routing profile name; only set when explicitly requested by the user" },
   }, additionalProperties: false,
 } as const
 export const subagentInput = {
@@ -34,7 +36,7 @@ export const subagentInput = {
     sessionID: { type: "string" }, background: { type: "boolean" }, routing: routingSchema,
   }, required: ["agent", "description", "prompt"], additionalProperties: false,
 } as const
-const hints = z.object({ tier: z.enum(["LOW", "DEFAULT", "HARD", "EXCEPTIONAL"]).default("DEFAULT"), importance: z.enum(["low", "normal", "high", "critical"]).default("normal"), inputTokens: z.number().int().nonnegative().optional(), outputTokens: z.number().int().positive().optional(), steps: z.number().int().positive().max(100).optional(), originSessionID: z.string().startsWith("ses").optional(), modalities: z.array(z.string()).optional(), taskID: z.string().regex(/^[A-Za-z0-9_.:-]+$/).max(200).optional(), purpose: z.enum(purposes).optional() }).strict()
+const hints = z.object({ tier: z.enum(["LOW", "DEFAULT", "HARD", "EXCEPTIONAL"]).default("DEFAULT"), importance: z.enum(["low", "normal", "high", "critical"]).default("normal"), inputTokens: z.number().int().nonnegative().optional(), outputTokens: z.number().int().positive().optional(), steps: z.number().int().positive().max(100).optional(), originSessionID: z.string().startsWith("ses").optional(), modalities: z.array(z.string()).optional(), taskID: z.string().regex(/^[A-Za-z0-9_.:-]+$/).max(200).optional(), purpose: z.enum(purposes).optional(), profile: profileNameSchema.optional() }).strict()
 
 export default Plugin.define({ id: "quota-model-router", async setup(ctx) { return setupRouter(ctx) } })
 
@@ -61,9 +63,14 @@ export async function setupRouter(ctx: Context, suppliedClient?: RouterClient, s
   const policy = suppliedPolicy ?? await loadPolicy(client.config.policyFile)
   let disposed = false
   const localChildren = new Map<string, string>()
+  let knownModelIDs = new Set(Object.values(policy.aliases).map(ref => ref.split("#")[0]))
   const registration = async () => {
+    try {
+      const profileInfo = await client.call<{ allAliases?: string[] }>("/profiles")
+      if (Array.isArray(profileInfo.allAliases)) knownModelIDs = new Set(profileInfo.allAliases.map(ref => ref.split("#")[0]))
+    } catch {}
     const all = await ctx.model.list()
-    const models = all.data.filter(m => Object.values(policy.aliases).some(ref => ref.split("#")[0] === `${m.providerID}/${m.id}`)).map(m => ({
+    const models = all.data.filter(m => knownModelIDs.has(`${m.providerID}/${m.id}`)).map(m => ({
       providerID: m.providerID, id: m.id, modelID: m.modelID, package: m.package, enabled: m.enabled, limit: { ...m.limit }, variants: m.variants.map(v => ({ id: v.id })),
       capabilities: { tools: m.capabilities.tools, input: [...m.capabilities.input], output: [...m.capabilities.output] }, cost: m.cost.map(c => ({ ...c, cache: { ...c.cache } })),
     })) as CatalogModel[]
@@ -136,7 +143,7 @@ export async function setupRouter(ctx: Context, suppliedClient?: RouterClient, s
         const task: Task = { role: input.agent, tier: routing.tier, importance: routing.importance, parentAgent: context.agent, parentSessionID: context.sessionID,
           directory: ctx.location.directory, inputTokens: Math.max(routing.inputTokens ?? 0, Buffer.byteLength(input.prompt)), outputTokens: routing.outputTokens,
           modalities: routing.modalities ?? ["text"], originModel: origin.model ? modelString(origin.model) : undefined, requestedModel: old?.candidate.model ?? (input.model || undefined),
-          steps: steps.requested, stepBudget }
+          steps: steps.requested, stepBudget, ...(routing.profile ? { profile: routing.profile } : {}) }
         const id = `${context.sessionID}:${context.messageID}:${context.id}`
         let execution: Execution
         try { execution = old && ["reserved", "running"].includes(old.state) ? old : await client.call<Execution>("/reserve", { id, task, workflow: { taskID: routing.taskID, purpose: routing.purpose, label: String(input.description).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 160), background: input.background ?? false, previousExecutionID: old?.id } }) }
@@ -185,7 +192,7 @@ export async function setupRouter(ctx: Context, suppliedClient?: RouterClient, s
     }
   })
   await ctx.aisdk.hook("language", async event => {
-    if (!Object.values(policy.aliases).some(ref => ref.split("#")[0] === `${event.model.providerID}/${event.model.id}`)) return
+    if (!knownModelIDs.has(`${event.model.providerID}/${event.model.id}`)) return
     if (!event.language && typeof event.sdk === "function") event.language = event.sdk(event.model.modelID ?? event.model.id, event.options)
     if (event.language) event.language = guardLanguage(event.language, client, { providerID: event.model.providerID, id: event.model.id, modelID: event.model.modelID ?? event.model.id })
   })

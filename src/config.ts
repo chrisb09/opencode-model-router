@@ -8,14 +8,17 @@ import { roles, type Policy } from "./types.ts"
 export const paths = (home = homedir()) => ({
   config: join(home, ".config/opencode-model-router/config.json"),
   token: join(home, ".config/opencode-model-router/service-token"),
+  profiles: join(home, ".config/opencode-model-router/profiles"),
   state: join(home, ".local/share/opencode-model-router"),
   database: join(home, ".local/share/opencode-model-router/router.db"),
 })
+export const repoProfilesDir = () => join(import.meta.dir, "../config/profiles")
 const settingsSchema = z.object({
   url: z.string().url().default("http://127.0.0.1:7695"),
   collectorUrl: z.string().url().default("https://usage.christian-f-brinkmann.de"),
   collectorAuthorizationFile: z.string().optional(),
   policyFile: z.string().optional(),
+  defaultProfile: z.string().min(1).nullable().optional(),
   enabled: z.boolean().default(true),
   /** Temporary operator-only mode for concurrency measurement. Never leave enabled. */
   testMode: z.boolean().optional(),

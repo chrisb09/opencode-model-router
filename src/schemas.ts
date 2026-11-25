@@ -2,6 +2,25 @@ import { z } from "zod"
 import { roles, tiers } from "./types.ts"
 
 const tokens = z.number().int().nonnegative().max(10_000_000)
+export const profileNameSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, "Profile name must be 1-64 lowercase alphanumeric, '-' or '_' characters")
+const preferenceSchema = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)])
+const tierOverlaySchema = z.object({
+  LOW: z.array(preferenceSchema).min(1).max(64).optional(),
+  DEFAULT: z.array(preferenceSchema).min(1).max(64).optional(),
+  HARD: z.array(preferenceSchema).min(1).max(64).optional(),
+  EXCEPTIONAL: z.array(preferenceSchema).min(1).max(64).optional(),
+}).strict()
+export const profileOverlaySchema = z.object({
+  name: profileNameSchema.optional(),
+  description: z.string().max(500).optional(),
+  aliases: z.record(z.string().min(1), z.string().min(1)).optional(),
+  roles: z.object(Object.fromEntries(roles.map(r => [r, tierOverlaySchema.optional()])) as Record<typeof roles[number], z.ZodOptional<typeof tierOverlaySchema>>).strict().optional(),
+  allowPaid: z.boolean().optional(),
+  allowKimi: z.boolean().optional(),
+  quota: z.object({
+    softReservePp: z.record(z.string().min(1), z.number().finite().nonnegative().max(100)).optional(),
+  }).strict().optional(),
+}).strict()
 export const taskSchema = z.object({
   role: z.enum(roles), tier: z.enum(tiers).default("DEFAULT"), importance: z.enum(["low", "normal", "high", "critical"]).default("normal"),
   parentAgent: z.string().min(1), parentSessionID: z.string().startsWith("ses"), directory: z.string().min(1),
@@ -9,6 +28,7 @@ export const taskSchema = z.object({
   originModel: z.string().max(300).optional(), requestedModel: z.string().max(300).optional(),
   steps: z.number().int().positive().max(100).optional(), stepBudget: z.number().int().positive().max(100).optional(),
   accountKey: z.string().min(1).max(300).optional(), test: z.boolean().optional(),
+  profile: profileNameSchema.optional(),
 }).strict()
 export const catalogSchema = z.object({
   providerID: z.string(), id: z.string(), modelID: z.string().optional(), package: z.string().optional(), enabled: z.boolean(),

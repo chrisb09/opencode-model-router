@@ -1,11 +1,13 @@
 import { timingSafeEqual } from "node:crypto"
+import { chmod, readFile, writeFile } from "node:fs/promises"
 import { z } from "zod"
 import type { Settings } from "./config.ts"
-import { assertLocalUrl } from "./config.ts"
+import { assertLocalUrl, loadPolicy, paths, repoProfilesDir, settings as readSettings } from "./config.ts"
 import { normalize, QuotaSource, type Binding } from "./collector.ts"
-import { catalogSchema, taskSchema, bindingSchema, usageSchema } from "./schemas.ts"
+import { catalogSchema, taskSchema, bindingSchema, usageSchema, profileNameSchema } from "./schemas.ts"
 import { Ledger } from "./ledger.ts"
 import { NoEligibleModelError, Router } from "./router.ts"
+import { ProfileStore, validateProfile } from "./profiles.ts"
 import { measuredStream, UsageParser } from "./stream.ts"
 import { decodeBody } from "./encoding.ts"
 import { capOutput } from "./output-limit.ts"
@@ -21,17 +23,79 @@ const json = (value: unknown, status = 200) => Response.json(value, { status, he
 const idSchema = z.string().min(1).max(250)
 export function secureEqual(actual: string, expected: string) { const a = Buffer.from(actual), b = Buffer.from(expected); return a.length === b.length && timingSafeEqual(a, b) }
 
+export interface ServiceOptions {
+  configFile?: string
+  liveProfilesDir?: string
+  repoProfilesDir?: string
+}
+
 export class RouterService {
   readonly router: Router
   readonly source: QuotaSource
   readonly workflow: WorkflowStore | null
+  readonly profiles: ProfileStore
   readonly maintenance = { lastRunAt: null as number | null, lastError: null as string | null, recovered: 0, cancelled: 0, skipped: 0 }
+  defaultProfile: string | null
   private workflowFailures = 0
   private reaping = false
-  constructor(readonly config: Settings, readonly policy: Policy, readonly ledger: Ledger, readonly token: string, fetcher: typeof fetch = fetch, readonly upstreamFetch: typeof fetch = fetch) {
-    this.router = new Router(policy, ledger, Date.now, config.testMode === true); this.source = new QuotaSource(config, fetcher)
+  private profilesLoaded = false
+  private readonly configFile?: string
+  constructor(readonly config: Settings, public policy: Policy, readonly ledger: Ledger, readonly token: string, fetcher: typeof fetch = fetch, readonly upstreamFetch: typeof fetch = fetch, options?: ServiceOptions) {
+    this.configFile = options?.configFile
+    this.defaultProfile = config.defaultProfile ?? null
+    this.profiles = new ProfileStore(options?.liveProfilesDir ?? paths().profiles, options?.repoProfilesDir ?? repoProfilesDir())
+    this.router = new Router(policy, ledger, Date.now, config.testMode === true, profile => this.resolvePolicy(profile))
+    this.source = new QuotaSource(config, fetcher)
     try { this.workflow = new WorkflowStore(ledger.db, config.workflow?.captureLabels !== false) }
     catch { this.workflow = null; this.workflowFailures++ }
+  }
+  resolvePolicy(profile?: string): Policy {
+    const name = profile ?? this.defaultProfile
+    if (!name) return this.policy
+    return this.profiles.resolve(this.policy, name)
+  }
+  private async ensureProfiles() {
+    if (this.profilesLoaded) return
+    await this.profiles.reload()
+    this.profilesLoaded = true
+  }
+  private latestModels(): CatalogModel[] {
+    const registries = this.ledger.db.query<{ key: string; value: string }, []>("SELECT key,value FROM registry WHERE key LIKE 'registry:%'").all().map(r => JSON.parse(r.value) as Registry)
+    return [...new Map(registries.flatMap(r => r.models).map(m => [`${m.providerID}/${m.id}`, m])).values()]
+  }
+  async reload() {
+    if (this.configFile) {
+      try {
+        const fresh = await readSettings(this.configFile)
+        this.defaultProfile = fresh.defaultProfile ?? null
+        this.policy = await loadPolicy(fresh.policyFile ?? this.config.policyFile)
+      } catch {}
+    } else if (this.config.policyFile) {
+      this.policy = await loadPolicy(this.config.policyFile)
+    }
+    this.router.policy = this.policy
+    await this.profiles.reload()
+    this.profilesLoaded = true
+    return { ok: true, defaultProfile: this.defaultProfile, profiles: this.profiles.list(this.defaultProfile), allAliases: this.profiles.allAliases(this.policy) }
+  }
+  async setDefaultProfile(name: string | null) {
+    await this.ensureProfiles()
+    if (name !== null) {
+      const parsed = profileNameSchema.parse(name)
+      const { overlay } = this.profiles.get(parsed)
+      const validation = validateProfile(this.policy, overlay, this.latestModels())
+      if (!validation.valid) throw new Error(`Profile '${parsed}' failed validation: ${validation.errors.join("; ")}`)
+      name = parsed
+    }
+    if (this.configFile) {
+      const raw = JSON.parse(await readFile(this.configFile, "utf8"))
+      if (name === null) delete raw.defaultProfile
+      else raw.defaultProfile = name
+      await writeFile(this.configFile, JSON.stringify(raw, null, 2) + "\n", { mode: 0o600 })
+      await chmod(this.configFile, 0o600)
+    }
+    this.defaultProfile = name
+    return { ok: true, defaultProfile: this.defaultProfile, profiles: this.profiles.list(this.defaultProfile) }
   }
   private trace(fn: (store: WorkflowStore) => void) {
     if (this.config.workflow?.enabled === false) return
@@ -121,24 +185,65 @@ export class RouterService {
     try {
       if (path === "/health") return json({ ok: true, enabled: this.config.enabled, version: "0.1.0" })
       if (path === "/status" && request.method === "GET") {
+        await this.ensureProfiles()
+        let activePolicy = this.policy
+        try { activePolicy = this.resolvePolicy() } catch {}
         const registries = this.ledger.db.query<{ key: string; value: string }, []>("SELECT key,value FROM registry WHERE key LIKE 'registry:%'").all().map(r => ({ directory: r.key.slice(9), ...JSON.parse(r.value) as Registry }))
         const uniqueBindings = [...new Map(registries.flatMap(r => r.bindings).map(b => [b.credentialID, b])).values()]
         let accounts: Account[] = []
         try { accounts = await this.accounts(uniqueBindings) } catch {}
         return json({ enabled: this.config.enabled, testMode: this.config.testMode === true, quotaSource: this.config.collectorUrl, quotaError: this.source.lastError,
-          policy: { aliases: this.policy.aliases, roles: this.policy.roles, steps: this.policy.steps, maxRequestsPerExecution: this.policy.maxRequestsPerExecution, queueTimeoutMs: this.policy.queueTimeoutMs, quota: this.policy.quota },
-          accounts: accounts.map(a => ({ ...a, windows: a.windows.map(w => ({ ...w, ageMs: Date.now() - w.checkedAt, stale: Date.now() - w.checkedAt > this.policy.quota.maxAgeMs, locallyReservedPp: this.ledger.pressure(a.key, w.key, w.checkedAt) })) })),
+          defaultProfile: this.defaultProfile, profiles: this.profiles.list(this.defaultProfile),
+          policy: { aliases: activePolicy.aliases, roles: activePolicy.roles, steps: activePolicy.steps, maxRequestsPerExecution: activePolicy.maxRequestsPerExecution, queueTimeoutMs: activePolicy.queueTimeoutMs, quota: activePolicy.quota },
+          accounts: accounts.map(a => ({ ...a, windows: a.windows.map(w => ({ ...w, ageMs: Date.now() - w.checkedAt, stale: Date.now() - w.checkedAt > activePolicy.quota.maxAgeMs, locallyReservedPp: this.ledger.pressure(a.key, w.key, w.checkedAt) })) })),
           models: [...new Map(registries.flatMap(r => r.models).map(m => [`${m.providerID}/${m.id}`, m])).values()],
           locations: registries.map(r => ({ directory: r.directory, updatedAt: r.updatedAt, models: r.models.map(m => `${m.providerID}/${m.id}`) })),
           workflow: { enabled: this.config.workflow?.enabled !== false, available: this.workflow !== null, localOnly: true, defaultExportIncludesText: false, captureFailures: this.workflowFailures },
           maintenance: this.maintenance,
-          safeguards: { paidDispatch: this.policy.allowPaid ? "enabled" : "locked", kimiDispatch: this.policy.allowKimi ? "enabled" : "locked", quotaAccounting: "estimated percentage reservations", concurrencyChecks: this.config.testMode ? "disabled (test mode)" : "enabled", accountPinning: this.config.testMode ? "test-only" : "disabled", scope: "managed local subagents only", primaryModelSelection: "unchanged" }, ...this.ledger.status() })
+          safeguards: { paidDispatch: activePolicy.allowPaid ? "enabled" : "locked", kimiDispatch: activePolicy.allowKimi ? "enabled" : "locked", quotaAccounting: "estimated percentage reservations", concurrencyChecks: this.config.testMode ? "disabled (test mode)" : "enabled", accountPinning: this.config.testMode ? "test-only" : "disabled", scope: "managed local subagents only", primaryModelSelection: "unchanged" }, ...this.ledger.status() })
+      }
+      if (path === "/profiles" && request.method === "GET") {
+        await this.ensureProfiles()
+        return json({ defaultProfile: this.defaultProfile, profiles: this.profiles.list(this.defaultProfile), allAliases: this.profiles.allAliases(this.policy) })
       }
       if (path === "/proxy" && request.method === "POST") return await this.proxy(request)
       if (request.method !== "POST") return json({ error: "Not found" }, 404)
       const text = await request.text()
       if (text.length > 8_000_000) return json({ error: "Request too large" }, 413)
-      const body = JSON.parse(text)
+      const body = text.length ? JSON.parse(text) : {}
+      if (path === "/reload") return json(await this.reload())
+      if (path.startsWith("/profiles/")) {
+        await this.ensureProfiles()
+        if (path === "/profiles/get") {
+          const { name } = z.object({ name: z.string().min(1) }).strict().parse(body)
+          return json(this.profiles.get(name))
+        }
+        if (path === "/profiles/create") {
+          const { name, overlay } = z.object({ name: z.string().min(1), overlay: z.unknown() }).strict().parse(body)
+          const created = await this.profiles.create(name, overlay)
+          return json({ ok: true, name: created.name, overlay: created, profiles: this.profiles.list(this.defaultProfile) })
+        }
+        if (path === "/profiles/update") {
+          const { name, overlay } = z.object({ name: z.string().min(1), overlay: z.unknown() }).strict().parse(body)
+          const updated = await this.profiles.update(name, overlay)
+          return json({ ok: true, name: updated.name, overlay: updated, profiles: this.profiles.list(this.defaultProfile) })
+        }
+        if (path === "/profiles/delete") {
+          const { name } = z.object({ name: z.string().min(1) }).strict().parse(body)
+          await this.profiles.delete(name, this.defaultProfile)
+          return json({ ok: true, deleted: name, profiles: this.profiles.list(this.defaultProfile) })
+        }
+        if (path === "/profiles/validate") {
+          const { name } = z.object({ name: z.string().min(1) }).strict().parse(body)
+          const { overlay } = this.profiles.get(name)
+          return json({ name, ...validateProfile(this.policy, overlay, this.latestModels()) })
+        }
+        if (path === "/profiles/default") {
+          const { name } = z.object({ name: z.string().min(1).nullable() }).strict().parse(body)
+          return json(await this.setDefaultProfile(name))
+        }
+        return json({ error: "Not found" }, 404)
+      }
       if (path.startsWith("/workflow/")) {
         const store = this.workflow
         if (!store) throw new Error("Local workflow recorder unavailable; quota routing is unchanged")
@@ -186,6 +291,7 @@ export class RouterService {
       }
       if (path === "/recommend" || path === "/reserve") {
         if (!this.config.enabled) return json({ error: "Router disabled" }, 409)
+        await this.ensureProfiles()
         const input = z.object({ id: idSchema.optional(), task: taskSchema, workflow: delegationTraceSchema.optional(), waitMs: z.number().int().nonnegative().max(60_000).optional() }).strict().parse(body)
         if (input.task.accountKey && !this.config.testMode) throw new Error("Account pinning is only available in router test mode")
         if (input.task.test && !this.config.testMode) throw new Error("Test tasks are only allowed in router test mode")
@@ -297,6 +403,7 @@ export class RouterService {
   }
   async preflight(id: string, inputBound: number, outputBound: number) {
     if (!this.config.enabled) throw new Error("Router disabled")
+    await this.ensureProfiles()
     const e = this.ledger.get(id)
     if (!e) throw new Error("Unknown execution")
     const registry = this.registry(e.task.directory)

@@ -1,0 +1,35 @@
+{
+  "name": "conservative",
+  "description": "Avoids paid and Kimi dispatch, keeps higher OAuth soft reserves, and prefers DeepSeek/GLM at HARD.",
+  "roles": {
+    "general": {
+      "HARD": [["deepseek-1017", "deepseek"], "glm"],
+      "EXCEPTIONAL": ["sol-medium", ["deepseek-1017", "deepseek"]]
+    },
+    "debugger": {
+      "HARD": [["deepseek-1017", "deepseek"], "glm"],
+      "EXCEPTIONAL": ["sol-medium", ["deepseek-1017", "deepseek"]]
+    },
+    "reviewer": {
+      "HARD": [["deepseek-1017", "deepseek"], "glm"],
+      "EXCEPTIONAL": ["sol-medium", ["deepseek-1017", "deepseek"]]
+    },
+    "architect": {
+      "HARD": [["deepseek-1017", "deepseek"], "glm"],
+      "EXCEPTIONAL": ["sol-medium", ["deepseek-1017", "deepseek"]]
+    },
+    "designer": {
+      "HARD": [["deepseek-1017", "deepseek"], "glm"],
+      "EXCEPTIONAL": ["sol-medium", ["deepseek-1017", "deepseek"]]
+    }
+  },
+  "allowPaid": false,
+  "allowKimi": false,
+  "quota": {
+    "softReservePp": {
+      "antigravity": 10,
+      "opencode-go": 10,
+      "openai": 10
+    }
+  }
+}
