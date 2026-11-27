@@ -122,7 +122,7 @@ export function recommend(policy: Policy, task: Task, models: CatalogModel[], ac
       const score = (preferredCritic ? 100_000 : 0) - rank * 1000 + pace
       if (preferredCritic) reasons.push("Preferred independent critic family")
       reasons.push("All applicable windows checked separately", "Quota reservation is a conservative estimate, not provider token capacity")
-      candidates.push({ model: name, ref, family, account, outputTokens, estimatedRequestPp, ...(estimate.mistralCost ? { mistralCost: estimate.mistralCost } : {}), score, reasons, rejected: [...new Set(rejected)] })
+      candidates.push({ model: name, ref, family, account, outputTokens, estimatedRequestPp, ...(estimate.mistralCost ? { mistralCost: estimate.mistralCost } : {}), ...(estimate.usageRate ? { usageRate: estimate.usageRate } : {}), score, reasons, rejected: [...new Set(rejected)] })
     }
   }
   return { candidates: candidates.sort((a, b) => Number(a.rejected.length > 0) - Number(b.rejected.length > 0) || b.score - a.score || a.account.key.localeCompare(b.account.key)), errors }

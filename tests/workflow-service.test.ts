@@ -7,10 +7,10 @@ import { models, bindings, snapshot, task } from "./fixtures.ts"
 
 const open: Ledger[] = []
 afterEach(() => open.splice(0).forEach(l => l.close()))
-async function fixture(workflow?: Settings["workflow"]) {
+async function fixture(workflow?: Settings["workflow"], fetcher: typeof fetch = (async () => Response.json(snapshot())) as unknown as typeof fetch) {
   const ledger = new Ledger(":memory:"); open.push(ledger)
   const config: Settings = { url: "http://127.0.0.1:7695", collectorUrl: "https://quota.example.com", enabled: true, workflow }
-  const service = new RouterService(config, defaultPolicy(), ledger, "private-token", (async () => Response.json(snapshot())) as unknown as typeof fetch)
+  const service = new RouterService(config, defaultPolicy(), ledger, "private-token", fetcher as unknown as typeof fetch)
   const client = new RouterClient(config, "private-token", ((url: any, init: any) => service.fetch(new Request(url, init))) as typeof fetch)
   await client.call("/registry", { directory: "/test", models: models(), bindings: bindings() })
   const annotate = (eventID: string, annotation: any, sessionID = "ses_parent", actorSessionID = sessionID, actorAgent = "build") => client.call("/workflow/annotate", { sessionID, actorSessionID, actorAgent, eventID, annotation })
@@ -56,10 +56,16 @@ describe("workflow API privacy and isolation", () => {
     await expect(f.client.call("/reserve", { id: "paid", task: task({ requestedModel: defaultPolicy().aliases.opus }) })).rejects.toThrow("No eligible")
   })
   test("workflow failure does not weaken preflight quota checks", async () => {
-    const f = await fixture()
+    // The forced preflight refresh must not rescue a window the collector still reports drained.
+    let drained = false
+    const drainedSnapshot = snapshot()
+    drainedSnapshot.accounts.forEach(a => a.quotas.forEach((q: any) => q.remaining = 0))
+    const fetcher = (async () => Response.json(drained ? drainedSnapshot : snapshot())) as unknown as typeof fetch
+    const f = await fixture(undefined, fetcher)
     const e = await f.client.call("/reserve", { id: "one", task: task() })
     await f.client.call("/bind", { id: e.id, childSessionID: "ses_child" })
     f.ledger.db.exec("DROP TABLE wf_events")
+    drained = true
     f.service.source.snapshot!.accounts.forEach(a => a.quotas.forEach((q: any) => q.remaining = 0))
     await expect(f.client.call("/preflight", { id: e.id, inputBound: 1000, outputBound: 512 })).rejects.toThrow("no longer eligible")
     expect((await f.client.call("/health")).ok).toBe(true)

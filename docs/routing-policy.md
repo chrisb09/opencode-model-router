@@ -59,6 +59,22 @@ legacy fallback; unknown/failed/uncertain usage retains the full reservation.
 OAuth subscription providers use a 5% soft floor, applied only to their longest
 window (weekly or monthly); short 5h windows use the hard floor.
 
+Completed requests settle against measured usage for every provider, not only
+Mistral: the byte-derived reservation is an upper bound that can overcharge an
+order of magnitude against real token usage, and un-reconciled holds otherwise
+accumulate as debt between collector observations until a long multi-request
+child exhausts a soft floor on a nearly full window. Settlement keeps that debt
+near actual consumption: a measured completion settles at the provider's
+pp-per-50k rate scaled to real tokens (capped at the original hold); a
+completion whose transport never reported usage settles at the configured
+`unmeasuredRequestPp` (codex/OpenAI OAuth never reports usage through the
+native transport; 0.5pp per observed request) and retains the full hold when no
+value is configured. Failed and uncertain requests always retain their full
+holds. When a preflight re-check rejects only because of quota reserves, one
+forced collector refresh is retried — mirroring the reserve-time escape hatch —
+because a fresh observation frees debt from requests completed before it;
+a window the collector still reports low fails closed.
+
 Gemini 3.8 Flash (`antigravity`) is retired from routing as of 2026-11-08; the
 antigravity provider plumbing remains in place but dormant. GLM-5.3 max is the
 operator's primary model, so critic independence excludes the GLM family after

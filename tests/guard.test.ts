@@ -14,11 +14,14 @@ async function fixture() {
   // The AI SDK guard covers custom transports (OneProvider); native subscription
   // providers use the HTTP proxy instead.
   const policy = defaultPolicy(); policy.allowPaid = true; policy.maxTaskUsd = 5; policy.totalBudgetUsd = 10
-  const service = new RouterService(config, policy, ledger, "test-token", (async () => Response.json(snapshot())) as unknown as typeof fetch)
+  // A drained snapshot must survive the forced preflight refresh to stay observable.
+  let drained: any = null
+  const service = new RouterService(config, policy, ledger, "test-token", (async () => Response.json(drained ?? snapshot())) as unknown as typeof fetch)
   const client = new RouterClient(config, "test-token", ((url: any, init: any) => service.fetch(new Request(url, init))) as typeof fetch)
   await client.call("/registry", { directory: "/test", models: models(), bindings: bindings() })
   const e = await client.call("/reserve", { id: "guard-test", task: task({ requestedModel: policy.aliases.opus }) }); ledger.bind(e.id, "ses_child", now)
-  return { ledger, service, client, e }
+  const drain = () => { service.source.snapshot!.accounts.forEach(a => a.quotas.forEach((q: any) => q.remaining = 0)); drained = service.source.snapshot }
+  return { ledger, service, client, e, drain }
 }
 const usage = { inputTokens: { total: 30, noCache: 20, cacheRead: 10 }, outputTokens: { total: 20, text: 15, reasoning: 5 } }
 const options = (id: string, model: string): any => ({ prompt: [{ role: "user", content: [{ type: "text", text: "test" }] }], headers: { "x-opencode-router-execution": id, "x-opencode-router-model": model }, maxOutputTokens: 100000 })
@@ -51,8 +54,8 @@ describe("request-scoped AI SDK guard", () => {
     expect(calls).toBe(0)
   })
   test("quota exhaustion after dispatch prevents further calls", async () => {
-    const { client, service, e } = await fixture(); let calls = 0
-    service.source.snapshot!.accounts.forEach(a => a.quotas.forEach((q: any) => q.remaining = 0))
+    const { client, e, drain } = await fixture(); let calls = 0
+    drain()
     const guarded = wrap(inner(async () => { calls++; return { usage } }), client)
     await expect(guarded.doGenerate(options(e.id, e.candidate.model))).rejects.toThrow("eligible")
     expect(calls).toBe(0)

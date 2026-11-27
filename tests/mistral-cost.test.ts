@@ -149,7 +149,7 @@ describe("Mistral monetary quota reservations", () => {
     } finally { ledger?.close(); rmSync(dir, { recursive: true, force: true }) }
   })
 
-  test("non-Mistral estimates and completed settlement are unchanged", () => {
+  test("non-Mistral requests carry a usage-rate snapshot and settle to measured usage", () => {
     const ledger = new Ledger(":memory:"); open.push(ledger)
     const policy = defaultPolicy(), catalog = models(), router = new Router(policy, ledger, () => now)
     const model = catalog.find(m => m.providerID === "openai")!
@@ -157,9 +157,9 @@ describe("Mistral monetary quota reservations", () => {
     const e = router.reserve("openai", task({ requestedModel: policy.aliases["sol-high"] }), catalog, accounts())
     ledger.bind(e.id, "ses_openai", now)
     const req = router.preflight(e.id, model, accounts(), 10_000, 2_000)
-    expect(row(ledger).estimate_pp).toBe(2)
-    expect(row(ledger).cost_snapshot).toBeNull()
+    expect(row(ledger).estimate_pp).toBe(0.2)
+    expect(JSON.parse(row(ledger).cost_snapshot)).toEqual({ ratePp: 0.2, unmeasuredPp: 0.5 })
     router.record(req.requestID, { inputTokens: 100, outputTokens: 50, status: "completed" })
-    expect(row(ledger).estimate_pp).toBe(2)
+    expect(row(ledger).estimate_pp).toBeCloseTo(0.2 * 150 / 50000, 12)
   })
 })

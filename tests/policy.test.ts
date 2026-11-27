@@ -151,7 +151,7 @@ describe("agreed policy", () => {
   })
   test("soft reserve still blocks when the longest window is low", () => {
     const a = accounts()
-    a.find(x => x.providerID === "openai")!.windows.find(w => w.key === "codex-weekly")!.remainingPct = 6
+    a.find(x => x.providerID === "openai")!.windows.find(w => w.key === "codex-weekly")!.remainingPct = 5.1
     expect(choose(task({ requestedModel: defaultPolicy().aliases["sol-high"] }), a)).toBeUndefined()
   })
   test("short Go windows use the hard floor while the monthly reserve holds", () => {

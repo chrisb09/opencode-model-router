@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite"
 import type { Candidate, Execution, Task, Usage } from "./types.ts"
-import { settledMistralPp, type MistralCostSnapshot } from "./mistral-cost.ts"
+import { settledMistralPp, settledUsagePp, type MistralCostSnapshot, type UsageRateSnapshot } from "./mistral-cost.ts"
 
 type Row = { id: string; child_session_id: string | null; state: Execution["state"]; task: string; candidate: string; created_at: number; updated_at: number }
 export class Ledger {
@@ -92,8 +92,10 @@ export class Ledger {
   }
   requestCount(id: string): number { return this.db.query<{ n: number }, [string]>("SELECT count(*) AS n FROM requests WHERE execution_id=?").get(id)!.n }
   reserveRequest(id: string, execution: Execution, inputBound: number, outputBound: number, now: number) {
+    const settlement = execution.candidate.mistralCost ? JSON.stringify(execution.candidate.mistralCost)
+      : execution.candidate.usageRate ? JSON.stringify(execution.candidate.usageRate) : null
     this.db.query(`INSERT INTO requests(id,execution_id,account_key,model,state,estimate_pp,started_at,ended_at,usage,input_bound,output_bound,cost_snapshot)
-      VALUES(?,?,?,?,'reserved',?,?,NULL,NULL,?,?,?)`).run(id, execution.id, execution.candidate.account.key, execution.candidate.model, execution.candidate.estimatedRequestPp, now, inputBound, outputBound, execution.candidate.mistralCost ? JSON.stringify(execution.candidate.mistralCost) : null)
+      VALUES(?,?,?,?,'reserved',?,?,NULL,NULL,?,?,?)`).run(id, execution.id, execution.candidate.account.key, execution.candidate.model, execution.candidate.estimatedRequestPp, now, inputBound, outputBound, settlement)
   }
   settleRequest(id: string, usage: Usage, now: number) {
     const row = this.db.query<{ estimate_pp: number; cost_snapshot: string | null }, [string]>("SELECT estimate_pp,cost_snapshot FROM requests WHERE id=? AND state='reserved'").get(id)
@@ -101,7 +103,8 @@ export class Ledger {
     let estimate = row.estimate_pp
     if (row.cost_snapshot) {
       try {
-        const settled = settledMistralPp(JSON.parse(row.cost_snapshot) as MistralCostSnapshot, usage)
+        const snapshot = JSON.parse(row.cost_snapshot) as MistralCostSnapshot | UsageRateSnapshot
+        const settled = "ratePp" in snapshot ? settledUsagePp(snapshot, usage, row.estimate_pp) : settledMistralPp(snapshot, usage)
         if (settled !== null) estimate = settled
       } catch { /* Corrupt/incomplete metadata retains the full reservation. */ }
     }

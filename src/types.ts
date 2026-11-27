@@ -83,6 +83,7 @@ export interface Candidate {
   outputTokens: number
   estimatedRequestPp: number
   mistralCost?: { budgetUsd: number; cost: CatalogModel["cost"] }
+  usageRate?: { ratePp: number; unmeasuredPp: number | null }
   score: number
   reasons: string[]
   rejected: string[]
@@ -109,6 +110,9 @@ export interface Policy {
     hardReservePp: number
     softReservePp: Record<string, number>
     estimatedRequestPp: Record<string, number>
+    /** Per-provider pp settled for completed requests whose transport never
+     * reported usage; omitted providers retain the full conservative hold. */
+    unmeasuredRequestPp?: Record<string, number>
     /** Explicit per-account monthly USD allowance, when known or inferred. */
     mistralBudgetUsd?: Record<string, number>
     maxConcurrentPerAccount: Record<string, number>

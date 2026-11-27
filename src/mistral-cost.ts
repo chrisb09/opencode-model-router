@@ -1,7 +1,11 @@
 import type { Account, CatalogModel, Policy, Usage } from "./types.ts"
 
 export type MistralCostSnapshot = { budgetUsd: number; cost: CatalogModel["cost"] }
-type Estimate = { estimatedRequestPp: number; mistralCost?: MistralCostSnapshot }
+/** Settlement basis for usage-rate providers: measured tokens settle at
+ * ratePp per 50k; a completed request that never reported usage settles at
+ * unmeasuredPp when configured, or retains its full conservative hold. */
+export type UsageRateSnapshot = { ratePp: number; unmeasuredPp: number | null }
+type Estimate = { estimatedRequestPp: number; mistralCost?: MistralCostSnapshot; usageRate?: UsageRateSnapshot }
 
 const legacyPp = (policy: Policy, providerID: string, inputBound: number, outputBound: number) =>
   Math.min(100, (policy.quota.estimatedRequestPp[providerID] ?? 100) * Math.max(1, (inputBound + outputBound) / 50000))
@@ -29,10 +33,11 @@ function budgetUsd(policy: Policy, account: Account): number | null {
 
 export function estimateRequest(policy: Policy, model: CatalogModel | undefined, account: Account, inputBound: number, outputBound: number): Estimate {
   const fallback = legacyPp(policy, account.providerID, inputBound, outputBound)
-  if (account.providerID !== "mistral") return { estimatedRequestPp: fallback }
+  const usageRate: UsageRateSnapshot = { ratePp: policy.quota.estimatedRequestPp[account.providerID] ?? 100, unmeasuredPp: policy.quota.unmeasuredRequestPp?.[account.providerID] ?? null }
+  if (account.providerID !== "mistral") return { estimatedRequestPp: fallback, usageRate }
   const budget = budgetUsd(policy, account)
   const cost = model ? prices(model.cost) : null
-  if (!budget || !cost) return { estimatedRequestPp: fallback }
+  if (!budget || !cost) return { estimatedRequestPp: fallback, usageRate }
   // Any tier reachable below the byte-derived upper bound may apply in flight.
   // Taking the highest applicable component rates keeps the hold conservative.
   const applicable = cost.filter(c => !c.tier || inputBound > c.tier.size)
@@ -55,4 +60,20 @@ export function settledMistralPp(snapshot: MistralCostSnapshot, usage: Usage): n
   const usd = ((input - cached) * rate.input + cached * rate.cache.read + output * rate.output) / 1_000_000
   const pp = 100 / snapshot.budgetUsd * usd
   return Number.isFinite(pp) && pp >= 0 ? pp : null
+}
+
+/** Null means that the original conservative reservation must be retained.
+ * Byte-derived bounds overcharge up to an order of magnitude against real
+ * token usage; settling completed requests against measured usage keeps
+ * un-reconciled debt near actual consumption instead of the upper bound. */
+export function settledUsagePp(snapshot: UsageRateSnapshot, usage: Usage, estimate: number): number | null {
+  if (usage.status !== "completed") return null
+  if (usage.inputTokens == null || usage.outputTokens == null)
+    // Only a fully unmeasured completion may settle flat; a partial
+    // measurement cannot bound the request and retains the full hold.
+    return usage.inputTokens == null && usage.outputTokens == null && snapshot.unmeasuredPp !== null ? Math.min(estimate, snapshot.unmeasuredPp) : null
+  if (!Number.isSafeInteger(usage.inputTokens) || usage.inputTokens! < 0 ||
+    !Number.isSafeInteger(usage.outputTokens) || usage.outputTokens! < 0) return null
+  const measured = Math.min(100, snapshot.ratePp * (usage.inputTokens + usage.outputTokens) / 50000)
+  return Number.isFinite(measured) && measured >= 0 ? Math.min(estimate, measured) : null
 }

@@ -409,7 +409,18 @@ export class RouterService {
     const registry = this.registry(e.task.directory)
     const model = registry.models.find(m => m.providerID === e.candidate.ref.providerID && m.id === e.candidate.ref.id)
     if (!model) throw new Error("Model no longer available")
-    return this.router.preflight(id, model, await this.accounts(registry.bindings), inputBound, outputBound)
+    // Holds settled after the collector's last observation can exhaust a soft
+    // floor that a fresh observation would free. Retry once against a forced
+    // refresh, mirroring the reserve-time escape hatch; never lower the floor.
+    const accounts = await this.accounts(registry.bindings)
+    try { return this.router.preflight(id, model, accounts, inputBound, outputBound) }
+    catch (error) {
+      if (!(error instanceof Error) || !error.message.includes("Quota reserve reached")) throw error
+      try { return this.router.preflight(id, model, await this.accounts(registry.bindings, true), inputBound, outputBound) }
+      // A different retry failure is the more accurate current reason; an
+      // unchanged quota rejection reports the original stale-observation state.
+      catch (retry) { throw retry instanceof Error && !retry.message.includes("Quota reserve reached") ? retry : error }
+    }
   }
   /** Guard native HTTP requests at the actual transport boundary. No secrets persist. */
   private async proxy(request: Request): Promise<Response> {
