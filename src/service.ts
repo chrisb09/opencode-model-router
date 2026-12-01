@@ -428,7 +428,7 @@ export class RouterService {
     const e = this.ledger.get(id)
     if (!e) throw new Error("Unknown routed execution")
     const target = new URL(request.headers.get("x-router-target") ?? "invalid:")
-    const allowed = e.candidate.ref.providerID === "openai" ? ["api.openai.com", "chatgpt.com"] : e.candidate.ref.providerID === "opencode-go" ? ["opencode.ai"] : e.candidate.ref.providerID === "mistral" ? ["api.mistral.ai"] : []
+    const allowed = e.candidate.ref.providerID === "openai" ? ["api.openai.com", "chatgpt.com"] : e.candidate.ref.providerID === "opencode-go" ? ["opencode.ai"] : []
     if (target.protocol !== "https:" || !allowed.includes(target.hostname) || target.port || target.username || target.password) throw new Error("Unsupported native transport target")
     const binding = this.registry(e.task.directory).bindings.find(b => b.credentialID === e.candidate.account.credentialID && b.accountKey === e.candidate.account.key)
     verifyNativeCredential(e.candidate.ref.providerID, request.headers, binding?.credentialFingerprint, this.token,

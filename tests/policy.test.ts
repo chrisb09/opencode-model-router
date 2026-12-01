@@ -28,7 +28,7 @@ describe("agreed policy", () => {
     // A fresh full Mistral window is behind pace; Go windows nearly expired
     // with quota to spare are ahead of it, so the shared rank picks Go.
     const a = accounts()
-    a.find(x => x.providerID === "mistral")!.windows[0].resetAt = new Date(now + 2592000000).toISOString()
+    a.find(x => x.providerID === "mistral-vibe")!.windows[0].resetAt = new Date(now + 2592000000).toISOString()
     const go = a.find(x => x.providerID === "opencode-go")!
     go.windows[0].resetAt = new Date(now + 1800000).toISOString()
     go.windows[1].resetAt = new Date(now + 60480000).toISOString()
@@ -39,19 +39,19 @@ describe("agreed policy", () => {
     expect(selected.reasons).toContain("Quota ahead of window progression")
   })
   test("a group member hitting its reserve falls through to the other DeepSeek", () => {
-    const a = accounts(); a.find(x => x.providerID === "mistral")!.windows[0].remainingPct = 0
+    const a = accounts(); a.find(x => x.providerID === "mistral-vibe")!.windows[0].remainingPct = 0
     const selected = choose(task({ role: "general" }), a)!
     expect(selected.family).toBe("deepseek")
     expect(selected.account.key).toBe("opencode-go:default")
   })
   test("exhausting both DeepSeek accounts fails closed", () => {
     const a = accounts()
-    a.find(x => x.providerID === "mistral")!.windows[0].remainingPct = 0
+    a.find(x => x.providerID === "mistral-vibe")!.windows[0].remainingPct = 0
     a.find(x => x.providerID === "opencode-go")!.windows[2].remainingPct = 0
     expect(choose(task({ role: "general" }), a)).toBeUndefined()
   })
   test("catalog-level rejection of both DeepSeeks fails closed for general", () => {
-    const m = models().filter(m => !((m.providerID === "mistral" && m.id === "deepseek-v4-1-flash-1017") || (m.providerID === "opencode-go" && m.id === "deepseek-v4.1-flash")))
+    const m = models().filter(m => !((m.providerID === "mistral-vibe" && m.id === "deepseek-v4-1-flash-1017") || (m.providerID === "opencode-go" && m.id === "deepseek-v4.1-flash")))
     expect(choose(task({ role: "general" }), accounts(), m)).toBeUndefined()
   })
   test("LOW uses DeepSeek Flash at low effort instead of GLM Flash", () => {
@@ -166,10 +166,12 @@ describe("agreed policy", () => {
     for (const url of ["https://example.com", "http://localhost:7695", "http://a:b@127.0.0.1:7695", "http://127.0.0.1:7695/path"]) expect(() => assertLocalUrl(url)).toThrow()
   })
   test("parses model IDs containing slashes", () => expect(parseModel("p/a/b#high")).toEqual({ providerID: "p", id: "a/b", variant: "high" }))
-  test("unsupported mixed native/AI SDK subscription transport is rejected before dispatch", () => {
+  test("native/AI SDK transport boundaries are enforced per provider", () => {
     const m = models(); m.find(m => m.providerID === "openai")!.package = "aisdk:@ai-sdk/openai"
     expect(choose(task({ requestedModel: defaultPolicy().aliases["sol-high"] }), accounts(), m)).toBeUndefined()
-    const m2 = models(); m2.find(m2 => m2.providerID === "mistral" && m2.id === "deepseek-v4-1-flash-1017")!.package = "aisdk:@ai-sdk/mistral"
-    expect(choose(task({ requestedModel: defaultPolicy().aliases["deepseek-1017"] }), accounts(), m2)).toBeUndefined()
+    // Mistral Vibe is a custom AI SDK provider by design; its package must not
+    // trip the native-subscription rejection that still guards openai/Go.
+    const m2 = models(); m2.find(m2 => m2.providerID === "mistral-vibe" && m2.id === "deepseek-v4-1-flash-1017")!.package = "aisdk:@ai-sdk/mistral"
+    expect(choose(task({ requestedModel: defaultPolicy().aliases["deepseek-1017"] }), accounts(), m2)).toBeDefined()
   })
 })

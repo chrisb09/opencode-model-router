@@ -17,10 +17,10 @@ delegated work only.
 | critic | Challenge assumptions and conclusions; read-only | GLM Flash high, [DeepSeek group] | [DeepSeek group], Sol medium, Kimi | Sol high, [DeepSeek group], Kimi | Opus 5.5*, Sol high, [DeepSeek group], Kimi |
 | media | Analyze images, video and PDFs natively; read-only, approved media diagnostics | GLM Flash low | GLM Flash high | GLM Flash max | GLM Flash max |
 
-DeepSeek 1017 means `mistral/deepseek-v4-1-flash-1017` (`low`/`high`/`max`).
+DeepSeek 1017 means `mistral-vibe/deepseek-v4-1-flash-1017` (`low`/`high`/`max`).
 Go DeepSeek means `opencode-go/deepseek-v4.1-flash` (`low`/`max`).
-GLM Flash means `mistral/zai-glm-5-3-flash` (`low`/`high`/`max`).
-GLM max means `mistral/zai-glm-5-3#max` (strong knowledge synthesis; used for
+GLM Flash means `mistral-vibe/zai-glm-5-3-flash` (`low`/`high`/`max`).
+GLM max means `mistral-vibe/zai-glm-5-3#max` (strong knowledge synthesis; used for
 HARD exploration/research alternatives, not implementation).
 Sol means `openai/gpt-6.1-sol`, using only `medium` and `high` automatically.
 Kimi means `opencode-go/kimi-k3.1-pro#high`. Opus means
@@ -150,5 +150,7 @@ report that limitation instead of silently claiming independent verification.
 - Account, quota, context, capability and spending checks precede dispatch.
 - Do not automatically replay tasks with possible partial writes after failures.
 - Custom AI SDK transports for native subscription providers (openai,
-  opencode-go, mistral) are rejected before dispatch; native providers use the
-  HTTP proxy boundary with verified credential fingerprints.
+  opencode-go) are rejected before dispatch; native providers use the
+  HTTP proxy boundary with verified credential fingerprints. Mistral Vibe
+  is a custom AI SDK provider by design and is guarded like Antigravity and
+  OneProvider instead.

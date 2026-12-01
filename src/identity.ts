@@ -18,8 +18,8 @@ export function credentialFingerprint(provider: string, value: { type: string; a
     if (value.type !== "key" || !value.key) throw new Error("Go routing requires its bound inference credential")
     return digest(provider, value.key, secret)
   }
-  if (provider === "mistral") {
-    if (value.type !== "key" || !value.key) throw new Error("Mistral routing requires its bound API key")
+  if (provider === "mistral-vibe") {
+    if (value.type !== "key" || !value.key) throw new Error("Mistral Vibe routing requires its bound API key")
     return digest(provider, value.key, secret)
   }
   return undefined

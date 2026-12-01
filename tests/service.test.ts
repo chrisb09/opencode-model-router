@@ -105,8 +105,8 @@ describe("quota source normalization", () => {
     const a = normalize(snapshot(), bindings())
     expect(a.find(a => a.providerID === "opencode-go")!.windows).toHaveLength(3)
     expect(a.find(a => a.providerID === "antigravity")!.windows).toHaveLength(2)
-    expect(a.find(a => a.providerID === "mistral")!.windows).toHaveLength(1)
-    expect(a.find(a => a.providerID === "mistral")!.windows[0].durationMs).toBe(2592000000)
+    expect(a.find(a => a.providerID === "mistral-vibe")!.windows).toHaveLength(1)
+    expect(a.find(a => a.providerID === "mistral-vibe")!.windows[0].durationMs).toBe(2592000000)
   })
   test("missing short window remains unknown", () => {
     const s = snapshot(); s.accounts[0].quotas = []

@@ -42,13 +42,13 @@ describe("routing profiles", () => {
     const base = defaultPolicy()
     const merged = mergeProfile(base, {
       name: "custom",
-      aliases: { "sol-high": "openai/gpt-6.1-sol#medium", "extra": "mistral/zai-glm-5-3#max" },
+      aliases: { "sol-high": "openai/gpt-6.1-sol#medium", "extra": "mistral-vibe/zai-glm-5-3#max" },
       roles: { general: { HARD: ["extra"] } },
       allowPaid: true,
       quota: { softReservePp: { openai: 12 } },
     })
     expect(merged.aliases["sol-high"]).toBe("openai/gpt-6.1-sol#medium")
-    expect(merged.aliases["extra"]).toBe("mistral/zai-glm-5-3#max")
+    expect(merged.aliases["extra"]).toBe("mistral-vibe/zai-glm-5-3#max")
     expect(merged.aliases["deepseek"]).toBe(base.aliases["deepseek"])
     expect(merged.roles.general.HARD).toEqual(["extra"])
     expect(merged.roles.general.DEFAULT).toEqual(base.roles.general.DEFAULT)

@@ -63,7 +63,7 @@ export function recommend(policy: Policy, task: Task, models: CatalogModel[], ac
       // additions from turning a subscription fallback into an unapproved API call.
       const allowed = new Set(Object.values(policy.aliases))
       if (!allowed.has(name)) rejected.push("Model/variant not on routing allowlist")
-      if (!["antigravity", "opencode-go", "openai", "mistral", ...(policy.allowPaid ? ["oneprovider"] : [])].includes(ref.providerID)) rejected.push("Paid or unverified provider dispatch locked")
+      if (!["antigravity", "opencode-go", "openai", "mistral-vibe", ...(policy.allowPaid ? ["oneprovider"] : [])].includes(ref.providerID)) rejected.push("Paid or unverified provider dispatch locked")
       if (family === "opus" && !policy.allowPaid) rejected.push("Paid dispatch locked: per-physical-request paid transport not enabled")
       if (family === "kimi" && !policy.allowKimi) rejected.push("Kimi dispatch locked: separate allowance not configured")
       if (family === "sol" && !["medium", "high"].includes(ref.variant ?? "")) rejected.push("Sol requires medium/high")
@@ -75,7 +75,7 @@ export function recommend(policy: Policy, task: Task, models: CatalogModel[], ac
       if (!Number.isSafeInteger(outputTokens) || outputTokens <= 0) rejected.push("Invalid output token budget")
       const input = task.inputTokens + 8192 // instructions/tools/context-estimation headroom
       if (model) {
-        if (["openai", "opencode-go", "mistral"].includes(ref.providerID) && model.package?.startsWith("aisdk:")) rejected.push("Custom AI SDK transport for a native subscription provider is not supported")
+        if (["openai", "opencode-go"].includes(ref.providerID) && model.package?.startsWith("aisdk:")) rejected.push("Custom AI SDK transport for a native subscription provider is not supported")
         if (!model.capabilities.tools || !model.capabilities.output.includes("text")) rejected.push("Required capabilities missing")
         if (task.modalities.some(m => !model.capabilities.input.includes(m))) rejected.push("Unsupported input modality")
         if (input > Math.min(model.limit.input ?? Infinity, model.limit.context - outputTokens) || outputTokens > model.limit.output) rejected.push("Insufficient usable context/output capacity")

@@ -11,10 +11,10 @@ afterEach(() => { for (const l of open.splice(0)) l.close() })
 function fixture() {
   const ledger = new Ledger(":memory:"); open.push(ledger)
   const policy = defaultPolicy(), catalog = models()
-  const model = catalog.find(m => m.providerID === "mistral" && m.id === "deepseek-v4-1-flash-1017")!
+  const model = catalog.find(m => m.providerID === "mistral-vibe" && m.id === "deepseek-v4-1-flash-1017")!
   model.cost = [{ input: 2, output: 8, cache: { read: 0.2, write: 2 } }]
   const router = new Router(policy, ledger, () => now)
-  const execution = router.reserve("mistral", task({ requestedModel: policy.aliases["deepseek-1017-high"] }), catalog, accounts())
+  const execution = router.reserve("mistral-vibe", task({ requestedModel: policy.aliases["deepseek-1017-high"] }), catalog, accounts())
   ledger.bind(execution.id, "ses_mistral", now)
   return { ledger, policy, catalog, model, router, execution }
 }
@@ -89,7 +89,7 @@ describe("Mistral monetary quota reservations", () => {
 
   test("generic provider units do not override the configured USD allowance", () => {
     const f = fixture(), a = accounts()
-    a.find(a => a.providerID === "mistral")!.windows[0].limitUnits = 30_000_000_000
+    a.find(a => a.providerID === "mistral-vibe")!.windows[0].limitUnits = 30_000_000_000
     const e = f.router.reserve("provider-budget", task({ requestedModel: f.policy.aliases["deepseek-1017-high"] }), f.catalog, a)
     expect(e.candidate.mistralCost?.budgetUsd).toBe(150)
   })
@@ -139,7 +139,7 @@ describe("Mistral monetary quota reservations", () => {
       const policy = defaultPolicy(), catalog = models(), router = new Router(policy, ledger, () => now)
       const e = router.reserve("old", task({ requestedModel: policy.aliases["deepseek-1017-high"] }), catalog, accounts())
       ledger.bind(e.id, "ses_old", now)
-      router.preflight(e.id, catalog.find(m => m.providerID === "mistral" && m.id === e.candidate.ref.id)!, accounts(), 10_000, 500)
+      router.preflight(e.id, catalog.find(m => m.providerID === "mistral-vibe" && m.id === e.candidate.ref.id)!, accounts(), 10_000, 500)
       const before = row(ledger).estimate_pp
       ledger.db.exec("ALTER TABLE requests DROP COLUMN cost_snapshot")
       ledger.close(); ledger = new Ledger(join(dir, "router.db"))

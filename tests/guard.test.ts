@@ -11,8 +11,8 @@ afterEach(() => open.splice(0).forEach(l => l.close()))
 async function fixture() {
   const ledger = new Ledger(":memory:"); open.push(ledger)
   const config = { url: "http://127.0.0.1:7695", collectorUrl: "https://quota.example.com", enabled: true }
-  // The AI SDK guard covers custom transports (OneProvider); native subscription
-  // providers use the HTTP proxy instead.
+  // The AI SDK guard covers custom transports (OneProvider, Mistral Vibe);
+  // native subscription providers use the HTTP proxy instead.
   const policy = defaultPolicy(); policy.allowPaid = true; policy.maxTaskUsd = 5; policy.totalBudgetUsd = 10
   // A drained snapshot must survive the forced preflight refresh to stay observable.
   let drained: any = null
@@ -87,5 +87,16 @@ describe("request-scoped AI SDK guard", () => {
     const wrong = { ...inner(async () => { calls++; return { usage } }), modelId: "different-model" }
     await expect(wrap(wrong, client).doGenerate(options(e.id, e.candidate.model))).rejects.toThrow("model object")
     expect(calls).toBe(0)
+  })
+  test("routed Mistral Vibe calls pass the guard and record measured usage", async () => {
+    const { client, ledger } = await fixture()
+    const e = await client.call("/reserve", { id: "guard-vibe", task: task({ requestedModel: defaultPolicy().aliases["deepseek-1017-high"] }) }); ledger.bind(e.id, "ses_vibe", now)
+    const selected = { providerID: "mistral-vibe", id: "deepseek-v4-1-flash-1017", modelID: "deepseek-v4-1-flash-1017" }
+    let seen: any
+    const guarded = guardLanguage({ ...inner(async o => { seen = o; return { usage } }), modelId: selected.modelID }, client, selected)
+    await guarded.doGenerate(options(e.id, e.candidate.model))
+    expect(seen.headers["x-opencode-router-account"]).toBe(e.candidate.account.label)
+    const row: any = ledger.db.query("SELECT * FROM requests").get()
+    expect(JSON.parse(row.usage)).toMatchObject({ inputTokens: 30, outputTokens: 20, cacheReadTokens: 10, status: "completed" })
   })
 })

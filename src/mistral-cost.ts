@@ -34,7 +34,7 @@ function budgetUsd(policy: Policy, account: Account): number | null {
 export function estimateRequest(policy: Policy, model: CatalogModel | undefined, account: Account, inputBound: number, outputBound: number): Estimate {
   const fallback = legacyPp(policy, account.providerID, inputBound, outputBound)
   const usageRate: UsageRateSnapshot = { ratePp: policy.quota.estimatedRequestPp[account.providerID] ?? 100, unmeasuredPp: policy.quota.unmeasuredRequestPp?.[account.providerID] ?? null }
-  if (account.providerID !== "mistral") return { estimatedRequestPp: fallback, usageRate }
+  if (account.providerID !== "mistral-vibe") return { estimatedRequestPp: fallback, usageRate }
   const budget = budgetUsd(policy, account)
   const cost = model ? prices(model.cost) : null
   if (!budget || !cost) return { estimatedRequestPp: fallback, usageRate }

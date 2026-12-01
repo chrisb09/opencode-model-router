@@ -12,7 +12,7 @@ export function normalize(snapshot: CollectorSnapshot, bindings: Binding[]): Acc
     const keys = binding.providerID === "antigravity" ? ["gemini-5h", "gemini-weekly"]
       : binding.providerID === "openai" ? ["codex-5h", "codex-weekly"]
       : binding.providerID === "opencode-go" ? ["opencode-go-5h", "opencode-go-weekly", "opencode-go-monthly"]
-      : binding.providerID === "mistral" ? ["mistral-code"]
+      : binding.providerID === "mistral-vibe" ? ["mistral-code"]
       : ["oneprovider"]
     const windows: QuotaWindow[] = keys.map(key => {
       const q = account?.quotas?.find((q: any) => q.key === key)

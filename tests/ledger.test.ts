@@ -20,7 +20,7 @@ describe("atomic reservation ledger", () => {
     expect(l.concurrency(e.candidate.account.key)).toBe(0)
   })
   test("parallel requests cannot reserve the same last slot", async () => {
-    const { r, a, m, p } = fixture(); p.quota.maxConcurrentPerAccount.mistral = 1
+    const { r, a, m, p } = fixture(); p.quota.maxConcurrentPerAccount["mistral-vibe"] = 1
     const result = await Promise.allSettled(Array.from({ length: 5 }, (_, i) => Promise.resolve().then(() => r.reserve("parallel-" + i, task({ requestedModel: p.aliases["glm-flash"] }), m, a))))
     expect(result.filter(x => x.status === "fulfilled")).toHaveLength(1)
     expect(result.filter(x => x.status === "rejected")).toHaveLength(4)
