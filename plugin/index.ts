@@ -1,4 +1,4 @@
-import { Plugin } from "@opencode/plugin"
+import { Plugin, Rpc } from "@opencode/plugin"
 import * as Tool from "@opencode/plugin/promise/tool"
 import type { Context } from "@opencode/plugin/promise/plugin"
 import type { ToolContext } from "@opencode/plugin/promise/tool"
@@ -16,6 +16,17 @@ import { credentialFingerprint, goAuthorizationFingerprint } from "../src/identi
 import { profileNameSchema } from "../src/schemas.ts"
 import { workflowTools } from "./workflow.ts"
 import { purposes } from "../src/workflow-types.ts"
+
+/** Shared with the Mistral Vibe plugin: resolves the key its transport
+ * actually authenticates with (a connected credential, else the locally
+ * logged-in Vibe CLI). Mirrors the contract registered by opencode-vibe-auth. */
+const vibeRpc = Rpc.define({
+  id: "mistral-vibe",
+  methods: {
+    key: { input: { type: "object", additionalProperties: false }, output: { type: "string" } },
+  },
+  events: {},
+})
 
 export const routingSchema = {
   type: "object", properties: {
@@ -99,6 +110,16 @@ export async function setupRouter(ctx: Context, suppliedClient?: RouterClient, s
         }
         bindings.push({ providerID, integrationID, credentialID: c.id, label: c.label, method: c.method, credentialFingerprint: fingerprint, workspaceID, authorizationFingerprint,
           accountKey: providerID === "antigravity" ? `google:${c.label.toLowerCase()}` : providerID === "openai" ? "codex:default" : providerID === "oneprovider" ? "oneprovider:default" : providerID === "mistral-vibe" ? "mistral-code:default" : "opencode-go:default" })
+      }
+      // Without a connected credential the Vibe transport still authenticates
+      // through the locally logged-in Vibe CLI. Bind that key under the same
+      // approval and fingerprinting as a connected credential; an unavailable
+      // Vibe plugin leaves no binding and fails closed.
+      if (providerID === "mistral-vibe" && !bindings.some(b => b.providerID === "mistral-vibe")) {
+        const key = (await ctx.rpc(vibeRpc).key({})) as string
+        bindings.push({ providerID, integrationID, credentialID: "vibe-cli", label: "Vibe CLI", method: "key",
+          credentialFingerprint: credentialFingerprint(providerID, { type: "key", key }, client.token),
+          accountKey: "mistral-code:default" })
       }
       } catch { /* An unavailable integration must not disable other eligible providers. */ }
     }

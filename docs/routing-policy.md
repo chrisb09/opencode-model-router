@@ -154,3 +154,9 @@ report that limitation instead of silently claiming independent verification.
   HTTP proxy boundary with verified credential fingerprints. Mistral Vibe
   is a custom AI SDK provider by design and is guarded like Antigravity and
   OneProvider instead.
+- Mistral Vibe needs no connected credential: the plugin exposes its
+  resolved key (connected credential, else the locally logged-in Vibe CLI)
+  over an in-process RPC, and the router binds it as the `vibe-cli`
+  credential with the same fingerprint approval as any other credential.
+  Approve the pushed binding once in `config.json` (`credentialBindings`);
+  a rotated Vibe login changes the fingerprint and requires re-approval.
