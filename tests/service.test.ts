@@ -121,6 +121,17 @@ describe("quota source normalization", () => {
     a.quotas[0].remaining = 1; a.quotas[0].raw = {}
     expect(normalize(s, bindings()).find(a => a.providerID === "opencode-go")!.windows[0].remainingPct).toBeNull()
   })
+  test("Go percentage raw payload with ok status is accepted and non-ok is rejected", () => {
+    const s = snapshot(); const a = s.accounts.find(a => a.accountKey === "opencode-go:default")
+    a.quotas[0].remaining = 0.62; a.quotas[0].raw = { usedPercent: 38, status: "ok", windowSec: 18000 }
+    a.quotas[1].remaining = 0.76; a.quotas[1].raw = { usedPercent: 24, status: "error", windowSec: 604800 }
+    a.quotas[2].remaining = 0.9; a.quotas[2].raw = { usedPercent: -5, status: "ok", windowSec: 2592000 }
+    const windows = normalize(s, bindings()).find(a => a.providerID === "opencode-go")!.windows
+    expect(windows[0].remainingPct).toBe(62)
+    expect(windows[0].source).toBe("provider")
+    expect(windows[1].remainingPct).toBeNull()
+    expect(windows[2].remainingPct).toBeNull()
+  })
   test("concurrent refresh requests share one collector request and cooldown", async () => {
     let refreshes = 0, reads = 0
     const source = new QuotaSource({ url: "http://127.0.0.1:7695", collectorUrl: "https://quota.example.com", enabled: true }, (async (url: string) => {

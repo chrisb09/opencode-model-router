@@ -13,6 +13,8 @@ export class Ledger {
         account_key TEXT NOT NULL, model TEXT NOT NULL, task TEXT NOT NULL,
         candidate TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS execution_child ON executions(child_session_id);
+      CREATE INDEX IF NOT EXISTS execution_state ON executions(state,updated_at);
+      CREATE INDEX IF NOT EXISTS execution_account_state ON executions(account_key,state);
       CREATE TABLE IF NOT EXISTS requests (
         id TEXT PRIMARY KEY, execution_id TEXT NOT NULL REFERENCES executions(id),
         account_key TEXT NOT NULL, model TEXT NOT NULL, state TEXT NOT NULL,
@@ -20,6 +22,8 @@ export class Ledger {
         usage TEXT, input_bound INTEGER NOT NULL, output_bound INTEGER NOT NULL,
         cost_snapshot TEXT);
       CREATE INDEX IF NOT EXISTS request_account ON requests(account_key,started_at);
+      CREATE INDEX IF NOT EXISTS request_execution ON requests(execution_id,state);
+      CREATE INDEX IF NOT EXISTS request_state ON requests(state,execution_id);
       CREATE TABLE IF NOT EXISTS failures (
         account_key TEXT NOT NULL, model TEXT NOT NULL, until_at INTEGER NOT NULL,
         reason TEXT NOT NULL, PRIMARY KEY(account_key,model));
@@ -78,10 +82,19 @@ export class Ledger {
     return this.get(id)!
   }
   concurrency(key: string): number {
-    return this.db.query<{ n: number }, [string]>("SELECT count(*) AS n FROM executions e WHERE account_key=? AND (state IN ('reserved','running','uncertain') OR EXISTS(SELECT 1 FROM requests r WHERE r.execution_id=e.id AND r.state IN ('reserved','uncertain')))").get(key)!.n
+    return this.db.query<{ n: number }, [string, string]>(`SELECT count(*) AS n FROM (
+      SELECT id FROM executions WHERE account_key=? AND state IN ('reserved','running','uncertain')
+      UNION
+      SELECT r.execution_id AS id FROM requests r JOIN executions e ON e.id=r.execution_id
+      WHERE e.account_key=? AND r.state IN ('reserved','uncertain')
+    )`).get(key, key)!.n
   }
   totalConcurrency(): number {
-    return this.db.query<{ n: number }, []>("SELECT count(*) AS n FROM executions e WHERE state IN ('reserved','running','uncertain') OR EXISTS(SELECT 1 FROM requests r WHERE r.execution_id=e.id AND r.state IN ('reserved','uncertain'))").get()!.n
+    return this.db.query<{ n: number }, []>(`SELECT count(*) AS n FROM (
+      SELECT id FROM executions WHERE state IN ('reserved','running','uncertain')
+      UNION
+      SELECT execution_id AS id FROM requests WHERE state IN ('reserved','uncertain')
+    )`).get()!.n
   }
   pressure(key: string, _window: string, checkedAt: number): number {
     const active = this.db.query<{ n: number }, [string]>("SELECT coalesce(sum(json_extract(candidate,'$.estimatedRequestPp')),0) AS n FROM executions e WHERE account_key=? AND state IN ('reserved','running','uncertain') AND NOT EXISTS(SELECT 1 FROM requests r WHERE r.execution_id=e.id)").get(key)!.n

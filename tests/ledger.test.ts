@@ -109,4 +109,24 @@ describe("atomic reservation ledger", () => {
     expect(l.pressure(e.candidate.account.key, "gemini-5h", now + 2)).toBe(0)
     expect(JSON.parse((l.db.query("SELECT usage FROM requests").get() as any).usage).inputTokens).toBeNull()
   })
+  test("concurrency queries stay indexed on large ledgers", () => {
+    const { l, r, a, m } = fixture()
+    for (let i = 0; i < 200; i++) {
+      const e = r.reserve(`exec_${i}`, task(), m, a); l.bind(e.id, `ses_${i}`, now)
+      for (let j = 0; j < 10; j++) {
+        const req = r.preflight(e.id, m.find(x => x.id === e.candidate.ref.id)!, a, 1000, 1000)
+        r.record(req.requestID, { inputTokens: 100, outputTokens: 50, status: "completed" })
+      }
+      l.finish(e.id, "completed", now)
+    }
+    const plan = l.db.query<{ detail: string }, []>(`EXPLAIN QUERY PLAN SELECT count(*) AS n FROM (
+      SELECT id FROM executions WHERE state IN ('reserved','running','uncertain')
+      UNION
+      SELECT execution_id AS id FROM requests WHERE state IN ('reserved','uncertain')
+    )`).all().map(row => row.detail).join(" | ")
+    expect(plan).not.toContain("SCAN executions")
+    expect(plan).not.toContain("SCAN requests")
+    expect(l.totalConcurrency()).toBe(0)
+    expect(l.concurrency(a[0].key)).toBe(0)
+  })
 })

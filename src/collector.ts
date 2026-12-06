@@ -5,6 +5,11 @@ import type { Account, QuotaWindow } from "./types.ts"
 export interface Binding { providerID: string; credentialID: string; label: string; accountKey: string; method: string; credentialFingerprint?: string; integrationID?: string; workspaceID?: string; authorizationFingerprint?: string; authorizationHistory?: Array<{ fingerprint: string; until: number }> }
 export interface CollectorSnapshot { serverTime: string; accounts: any[] }
 
+const validPct = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100
+const validGoRaw = (raw: any) =>
+  (typeof raw?.usedMicroCents === "number" && Number.isFinite(raw.usedMicroCents) && typeof raw?.limitMicroCents === "number" && Number.isFinite(raw.limitMicroCents) && raw.limitMicroCents > 0) ||
+  (validPct(raw?.usedPercent) && (raw?.status === undefined || raw.status === "ok"))
+
 /** Normalize raw /api/usage, not rounded dashboard aggregates or MCP display rows. */
 export function normalize(snapshot: CollectorSnapshot, bindings: Binding[]): Account[] {
   return bindings.map(binding => {
@@ -20,13 +25,13 @@ export function normalize(snapshot: CollectorSnapshot, bindings: Binding[]): Acc
       let remainingPct = typeof q?.remaining === "number" && Number.isFinite(q.remaining) && q.remaining >= 0 && q.remaining <= 1 ? q.remaining * 100 : null
       // Go and Codex older collectors defaulted missing usage to zero. Raw fields
       // are required here; normalized display percentages are not sufficient.
-      if (binding.providerID === "opencode-go" && !(typeof q?.raw?.usedMicroCents === "number" && typeof q?.raw?.limitMicroCents === "number" && q.raw.limitMicroCents > 0)) remainingPct = null
+      if (binding.providerID === "opencode-go" && !validGoRaw(q?.raw)) remainingPct = null
       if (binding.providerID === "openai" && typeof q?.raw?.usedPercent !== "number") remainingPct = null
       return { key, remainingPct, checkedAt, source: remainingPct === null ? "unknown" : "provider", resetAt: typeof q?.resetAt === "string" && Number.isFinite(Date.parse(q.resetAt)) ? q.resetAt : null,
         ...(typeof q?.windowSec === "number" && Number.isFinite(q.windowSec) && q.windowSec > 0 ? { durationMs: q.windowSec * 1000 } : {}),
         ...(typeof q?.raw?.balanceUsd === "number" ? { balanceUsd: q.raw.balanceUsd } : {}),
         ...(typeof q?.raw?.expiresAt === "string" ? { expiresAt: q.raw.expiresAt } : {}),
-        ...(typeof q?.raw?.limitMicroCents === "number" ? { limitUnits: q.raw.limitMicroCents, availableUnits: q.raw.limitMicroCents - q.raw.usedMicroCents } : {}),
+        ...(typeof q?.raw?.limitMicroCents === "number" && typeof q?.raw?.usedMicroCents === "number" ? { limitUnits: q.raw.limitMicroCents, availableUnits: q.raw.limitMicroCents - q.raw.usedMicroCents } : {}),
       }
     })
     return { key: binding.accountKey, providerID: binding.providerID, credentialID: binding.credentialID, label: binding.label,
