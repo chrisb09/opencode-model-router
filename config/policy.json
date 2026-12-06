@@ -7,6 +7,9 @@
     "deepseek-1017-low": "mistral-vibe/deepseek-v4-1-flash-1017#low",
     "deepseek-1017-high": "mistral-vibe/deepseek-v4-1-flash-1017#high",
     "deepseek-1017": "mistral-vibe/deepseek-v4-1-flash-1017#max",
+    "go-glm-flash-low": "opencode-go/glm-5.3-flash#low",
+    "go-glm-flash": "opencode-go/glm-5.3-flash#high",
+    "go-glm-flash-max": "opencode-go/glm-5.3-flash#max",
     "deepseek-low": "opencode-go/deepseek-v4.1-flash#low",
     "deepseek": "opencode-go/deepseek-v4.1-flash#max",
     "glm": "mistral-vibe/zai-glm-5-3#max",
@@ -53,16 +56,16 @@
       "EXCEPTIONAL": ["opus", "sol-high", "kimi"]
     },
     "critic": {
-      "LOW": ["glm-flash", ["deepseek-1017", "deepseek"]],
+      "LOW": ["glm-flash", "go-glm-flash", ["deepseek-1017", "deepseek"]],
       "DEFAULT": [["deepseek-1017", "deepseek"], "sol-medium", "kimi"],
       "HARD": ["sol-high", ["deepseek-1017", "deepseek"], "kimi"],
       "EXCEPTIONAL": ["opus", "sol-high", ["deepseek-1017", "deepseek"], "kimi"]
     },
     "media": {
-      "LOW": ["glm-flash-low"],
-      "DEFAULT": ["glm-flash"],
-      "HARD": ["glm-flash-max"],
-      "EXCEPTIONAL": ["glm-flash-max"]
+      "LOW": ["glm-flash-low", "go-glm-flash-low"],
+      "DEFAULT": ["glm-flash", "go-glm-flash"],
+      "HARD": ["glm-flash-max", "go-glm-flash-max"],
+      "EXCEPTIONAL": ["glm-flash-max", "go-glm-flash-max"]
     },
     "designer": {
       "LOW": [["deepseek-1017-low", "deepseek-low"]],

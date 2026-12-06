@@ -32,9 +32,11 @@ export const taskSchema = z.object({
 }).strict()
 export const catalogSchema = z.object({
   providerID: z.string(), id: z.string(), modelID: z.string().optional(), package: z.string().optional(), enabled: z.boolean(),
-  limit: z.object({ context: tokens.positive(), input: tokens.positive().optional(), output: tokens.positive() }),
+  limit: z.object({ context: tokens, input: tokens.positive().optional(), output: tokens.positive() }),
   variants: z.array(z.object({ id: z.string() })), capabilities: z.object({ tools: z.boolean(), input: z.array(z.string()), output: z.array(z.string()) }),
   cost: z.array(z.object({ input: z.number().nonnegative(), output: z.number().nonnegative(), cache: z.object({ read: z.number().nonnegative(), write: z.number().nonnegative() }), tier: z.object({ type: z.string(), size: z.number() }).optional() })),
-}).strict()
+}).strict().refine(model => model.limit.context > 0 || model.providerID.startsWith("acp-"), {
+  path: ["limit", "context"], message: "Only ACP catalog entries may report an unknown context limit",
+})
 export const bindingSchema = z.object({ providerID: z.string(), credentialID: z.string().min(1), label: z.string(), accountKey: z.string(), method: z.string(), credentialFingerprint: z.string().optional(), integrationID: z.string().optional(), workspaceID: z.string().optional(), authorizationFingerprint: z.string().optional() }).strict()
 export const usageSchema = z.object({ inputTokens: tokens.nullable(), outputTokens: tokens.nullable(), reasoningTokens: tokens.nullable().optional(), cacheReadTokens: tokens.nullable().optional(), durationMs: z.number().finite().nonnegative().optional(), status: z.enum(["completed", "failed", "uncertain"]) }).strict()

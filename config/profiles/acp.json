@@ -1,0 +1,66 @@
+{
+  "name": "acp",
+  "description": "Catalogs Vibe and Antigravity ACP models for direct sessions; routes subagents through guarded OpenCode Go and Codex native fallbacks.",
+  "aliases": {
+    "glm-flash-low": "acp-vibe/zai-glm-5-3-flash#low",
+    "glm-flash": "acp-vibe/zai-glm-5-3-flash#high",
+    "glm-flash-max": "acp-vibe/zai-glm-5-3-flash#max",
+    "deepseek-1017-low": "acp-vibe/deepseek-v4-1-flash-1017#low",
+    "deepseek-1017-high": "acp-vibe/deepseek-v4-1-flash-1017#high",
+    "deepseek-1017": "acp-vibe/deepseek-v4-1-flash-1017#max",
+    "glm": "acp-vibe/zai-glm-5-3#max",
+    "glm-high": "acp-vibe/zai-glm-5-3#high",
+    "hydrogen-medium": "acp-antigravity/gemini-4-hydrogen#medium",
+    "hydrogen-high": "acp-antigravity/gemini-4-hydrogen#high",
+    "hydrogen-xhigh": "acp-antigravity/gemini-4-hydrogen#xhigh"
+  },
+  "roles": {
+    "explore": {
+      "LOW": ["deepseek-1017-high", "deepseek-low", "sol-medium"],
+      "DEFAULT": [["deepseek-1017-high", "deepseek"], "sol-medium"],
+      "HARD": ["deepseek-1017", "glm", "sol-high", "deepseek", "kimi"]
+    },
+    "research": {
+      "LOW": ["deepseek-1017-high", "deepseek-low", "sol-medium"],
+      "DEFAULT": [["deepseek-1017-high", "deepseek"], "sol-medium"],
+      "HARD": ["deepseek-1017", "glm", "sol-high", "deepseek", "kimi"]
+    },
+    "general": {
+      "LOW": ["deepseek-1017-high", "deepseek-low", "sol-medium"],
+      "DEFAULT": [["glm-high", "hydrogen-medium"], "deepseek", "sol-medium"],
+      "HARD": ["hydrogen-high", "sol-high", "deepseek", "kimi"]
+    },
+    "debugger": {
+      "LOW": ["deepseek-1017-high", "deepseek-low", "sol-medium"],
+      "DEFAULT": [["glm-high", "hydrogen-medium"], "deepseek", "sol-medium"],
+      "HARD": ["hydrogen-high", "sol-high", "deepseek", "kimi"]
+    },
+    "reviewer": {
+      "LOW": ["deepseek-1017-high", "deepseek-low", "sol-medium"],
+      "DEFAULT": [["glm-high", "hydrogen-medium"], "deepseek", "sol-medium"],
+      "HARD": ["hydrogen-high", "sol-high", "deepseek", "kimi"]
+    },
+    "architect": {
+      "LOW": ["deepseek-1017-high", "deepseek-low", "sol-medium"],
+      "DEFAULT": [["glm-high", "hydrogen-medium"], "deepseek", "sol-medium"],
+      "HARD": ["hydrogen-high", "sol-high", "deepseek", "kimi"]
+    },
+    "critic": {
+      "LOW": ["glm-flash", "go-glm-flash", ["deepseek-1017", "deepseek"], "sol-medium"],
+      "DEFAULT": [["deepseek-1017", "deepseek"], "go-glm-flash", "sol-medium", "kimi"],
+      "HARD": ["sol-high", ["deepseek-1017", "deepseek"], "go-glm-flash-max", "kimi"],
+      "EXCEPTIONAL": ["opus", "sol-high", "hydrogen-xhigh", ["deepseek-1017", "deepseek"], "kimi"]
+    },
+    "media": {
+      "LOW": ["glm-flash-low", "go-glm-flash-low", "sol-medium"],
+      "DEFAULT": ["glm-flash", "go-glm-flash", "sol-medium"],
+      "HARD": ["glm-flash-max", "go-glm-flash-max", "sol-high"],
+      "EXCEPTIONAL": ["glm-flash-max", "go-glm-flash-max", "sol-high"]
+    },
+    "designer": {
+      "LOW": ["deepseek-1017-high", "deepseek-low", "sol-medium"],
+      "DEFAULT": [["glm-high", "hydrogen-medium"], "deepseek", "sol-medium"],
+      "HARD": ["hydrogen-high", "sol-high", "deepseek", "kimi"]
+    }
+  }
+}

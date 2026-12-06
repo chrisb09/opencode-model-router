@@ -323,6 +323,16 @@ gzip, deflate and zstd with a bounded decompressed size. Unsupported encodings,
 conflicting output-limit fields, changed model objects, and mixed custom AI SDK /
 native subscription transports fail closed.
 
+ACP providers such as `acp-vibe` and `acp-antigravity` can appear in the model
+catalog and in profile aliases. Select them directly in OpenCode. Routed
+subagents skip these entries: the ACP agent owns authentication, tool execution,
+and individual provider requests, so the router cannot enforce its account and
+per-request limits through that connection. Add a guarded native fallback to
+each routing preference that names an ACP model, or activate the built-in `acp`
+profile (`config/profiles/acp.json`). See
+[docs/acp-migration.md](docs/acp-migration.md) for migrating setups off the
+legacy `-auth` plugins.
+
 Measured reliability/throughput is currently diagnostic. Ranking uses the agreed
 role/tier preferences, quota availability and critic independence; it does not
 pretend short smoke tests are a reliable model-quality benchmark. Automatic task

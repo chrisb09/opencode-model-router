@@ -10,7 +10,7 @@ export const models = (): CatalogModel[] => [...new Set(Object.values(defaultPol
   const ref = parseModel(name)
   const input = ref.providerID === "mistral-vibe" ? (ref.id === "zai-glm-5-3-flash" ? ["text", "image", "video", "pdf"] : ["text"])
     : ref.providerID === "openai" || ref.providerID === "oneprovider" ? ["text", "image", "pdf"]
-    : ref.providerID === "opencode-go" && ref.id === "kimi-k3.1-pro" ? ["text", "image", "video"]
+    : ref.providerID === "opencode-go" && (ref.id === "kimi-k3.1-pro" || ref.id === "glm-5.3-flash") ? ["text", "image", "video"]
     : ["text", "image"]
   return { ...ref, enabled: true, limit: ref.providerID === "openai" ? { context: 628000, input: 500000, output: 128000 } : { context: 1000000, output: 65536 },
     variants: (ref.providerID === "oneprovider" ? [] : ["low", "medium", "high", "max", "xhigh"]).map(id => ({ id })), capabilities: { tools: true, input, output: ["text"] }, cost: [] }

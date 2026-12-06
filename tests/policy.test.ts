@@ -3,6 +3,7 @@ import { defaultPolicy, loadPolicy, assertLocalUrl } from "../src/config.ts"
 import { recommend, parseModel, familyOf } from "../src/policy.ts"
 import { models, accounts, task, now } from "./fixtures.ts"
 import { roles, tiers } from "../src/types.ts"
+import { catalogSchema } from "../src/schemas.ts"
 
 const choose = (t = task(), a = accounts(), m = models()) => recommend(defaultPolicy(), t, m, a, now).candidates.find(c => !c.rejected.length)
 describe("agreed policy", () => {
@@ -107,6 +108,25 @@ describe("agreed policy", () => {
   test("capabilities filter before selection", () => expect(choose(task({ modalities: ["audio"] }))).toBeUndefined())
   test("unknown provider and forbidden variants cannot bypass routing", () => {
     for (const model of ["openai/gpt-6.1-sol#xhigh", "openai/gpt-6.1-sol#max", "openrouter/anthropic/claude-opus-5.5", "opencode-go/deepseek-v4.1-pro#max"]) expect(choose(task({ requestedModel: model }))).toBeUndefined()
+  })
+  test("ACP aliases remain direct-only even with a matching catalog and quota account", () => {
+    const policy = defaultPolicy()
+    const providerID = "acp-vibe"
+    const nativeModel = models().find(m => m.providerID === "mistral-vibe" && m.id === "deepseek-v4-1-flash-1017")!
+    policy.aliases["deepseek-1017"] = `${providerID}/${nativeModel.id}#max`
+    policy.quota.estimatedRequestPp[providerID] = 1
+    const account = accounts().find(a => a.providerID === "mistral-vibe")!
+    const result = recommend(policy, task({ requestedModel: "deepseek-1017" }),
+      [{ ...nativeModel, providerID }], [{ ...account, providerID }], now)
+    expect(result.candidates[0]?.rejected).toEqual([
+      "ACP agents are available for direct sessions only: the router cannot verify the CLI account or guard its provider requests",
+    ])
+  })
+  test("catalog accepts an unreported context limit only for direct ACP models", () => {
+    const model = models()[0]!
+    const limit = { context: 0, output: 32_000 }
+    expect(catalogSchema.safeParse({ ...model, limit }).success).toBe(false)
+    expect(catalogSchema.safeParse({ ...model, providerID: "acp-vibe", limit }).success).toBe(true)
   })
   test("Opus and Kimi are locked by default policy and unlockable via policy booleans", () => {
     const def = defaultPolicy()

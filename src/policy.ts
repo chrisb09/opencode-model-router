@@ -63,7 +63,11 @@ export function recommend(policy: Policy, task: Task, models: CatalogModel[], ac
       // additions from turning a subscription fallback into an unapproved API call.
       const allowed = new Set(Object.values(policy.aliases))
       if (!allowed.has(name)) rejected.push("Model/variant not on routing allowlist")
-      if (!["antigravity", "opencode-go", "openai", "mistral-vibe", ...(policy.allowPaid ? ["oneprovider"] : [])].includes(ref.providerID)) rejected.push("Paid or unverified provider dispatch locked")
+      if (ref.providerID.startsWith("acp-")) {
+        rejected.push("ACP agents are available for direct sessions only: the router cannot verify the CLI account or guard its provider requests")
+      } else if (!["antigravity", "opencode-go", "openai", "mistral-vibe", ...(policy.allowPaid ? ["oneprovider"] : [])].includes(ref.providerID)) {
+        rejected.push("Paid or unverified provider dispatch locked")
+      }
       if (family === "opus" && !policy.allowPaid) rejected.push("Paid dispatch locked: per-physical-request paid transport not enabled")
       if (family === "kimi" && !policy.allowKimi) rejected.push("Kimi dispatch locked: separate allowance not configured")
       if (family === "sol" && !["medium", "high"].includes(ref.variant ?? "")) rejected.push("Sol requires medium/high")

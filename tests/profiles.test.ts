@@ -7,7 +7,7 @@ import { Ledger } from "../src/ledger.ts"
 import { RouterClient } from "../src/client.ts"
 import { RouterService } from "../src/service.ts"
 import { mergeProfile, ProfileStore, validateProfile } from "../src/profiles.ts"
-import { bindings, models, snapshot, task } from "./fixtures.ts"
+import { accounts, bindings, models, now, snapshot, task } from "./fixtures.ts"
 
 const dirs: string[] = []
 const open: Ledger[] = []
@@ -151,5 +151,43 @@ describe("routing profiles", () => {
     expect(reloaded.profiles.some((p: any) => p.name === "manual")).toBe(true)
     const got = await client.call("/profiles/get", { name: "manual" })
     expect(got.overlay.description).toBe("hand-edited")
+  })
+
+  test("built-in acp repo profile validates and routes all roles/tiers via guarded native fallbacks", async () => {
+    const { recommend } = await import("../src/policy.ts")
+    const { roles, tiers } = await import("../src/types.ts")
+    const { repoProfilesDir } = await import("../src/config.ts")
+    const store = new ProfileStore(join(tempDirs().root, "empty-live"), repoProfilesDir())
+    await store.reload()
+    const base = defaultPolicy()
+    const merged = store.resolve(base, "acp")
+    const acpModels = [
+      ...models().filter(m => ["opencode-go", "openai", "oneprovider"].includes(m.providerID)),
+      ...["zai-glm-5-3", "zai-glm-5-3-flash", "deepseek-v4-1-flash-1017"].map(id => ({
+        providerID: "acp-vibe", id, modelID: `vibe::${id}`, package: "aisdk:acp", enabled: true,
+        limit: { context: 0, output: 32000 },
+        variants: [{ id: "low" }, { id: "high" }, { id: "max" }],
+        capabilities: { tools: false, input: ["text"], output: ["text"] }, cost: [],
+      })),
+      {
+        providerID: "acp-antigravity", id: "gemini-4-hydrogen", modelID: "antigravity::gemini-4-hydrogen",
+        package: "aisdk:acp", enabled: true, limit: { context: 0, output: 32000 },
+        variants: [{ id: "low" }, { id: "medium" }, { id: "high" }, { id: "xhigh" }],
+        capabilities: { tools: false, input: ["text"], output: ["text"] }, cost: [],
+      },
+    ]
+    const nativeAccounts = accounts().filter(a => ["opencode-go", "openai", "oneprovider"].includes(a.providerID))
+    for (const role of roles) {
+      for (const tier of tiers) {
+        const res = recommend(merged, task({
+          role, tier,
+          modalities: role === "media" ? ["text", "video"] : ["text"],
+          ...(role === "critic" ? { originModel: "openai/gpt-6.1-sol#high" } : {}),
+        }), acpModels, nativeAccounts, now)
+        const selected = res.candidates.find(c => !c.rejected.length)
+        expect(selected, `${role}/${tier}`).toBeDefined()
+        expect(selected!.ref.providerID.startsWith("acp-")).toBe(false)
+      }
+    }
   })
 })
